@@ -9,8 +9,8 @@ function printHelp(): void {
 
 Usage:
   screenstage init [directory] [--yes]
-  screenstage record <config-path> [--json] [--output-dir <path>] [--headless|--visible]
-  screenstage run <config-path> [--json] [--output-dir <path>] [--headless|--visible]
+  screenstage record <config-path> [--json] [--output-dir <path>] [--browser-channel <name>] [--headless|--visible]
+  screenstage run <config-path> [--json] [--output-dir <path>] [--browser-channel <name>] [--headless|--visible]
 
 Commands:
   init   Run the guided config wizard or scaffold a starter project in non-interactive shells.
@@ -20,6 +20,8 @@ Commands:
 Options:
   --json                Emit newline-delimited JSON events for machine consumption.
   --output-dir <path>   Override the configured output directory for this command.
+  --browser-channel <name>
+                        Use an installed Chromium-family browser channel, such as chrome or msedge.
   --headless            Force headless browser mode for this command.
   --visible             Force visible browser mode for this command.
   --yes                 Skip prompts for init and scaffold non-interactively.
@@ -27,6 +29,7 @@ Options:
 }
 
 type ParsedCliArgs = {
+  browserChannel?: string;
   command?: string;
   headless?: boolean;
   json: boolean;
@@ -40,6 +43,7 @@ function parseArgs(argv: string[]): ParsedCliArgs {
   const command = args.shift();
   let value: string | undefined;
   let outputDir: string | undefined;
+  let browserChannel: string | undefined;
   let json = false;
   let headless: boolean | undefined;
   let nonInteractive = false;
@@ -82,6 +86,21 @@ function parseArgs(argv: string[]): ParsedCliArgs {
       continue;
     }
 
+    if (arg === "--browser-channel") {
+      const next = args[index + 1];
+
+      if (!next || next.startsWith("-")) {
+        throw new ScreenstageError(
+          "INVALID_ARGUMENTS",
+          "Usage: --browser-channel <name>",
+        );
+      }
+
+      browserChannel = next;
+      index += 1;
+      continue;
+    }
+
     if (arg.startsWith("-")) {
       throw new ScreenstageError(
         "INVALID_ARGUMENTS",
@@ -101,6 +120,7 @@ function parseArgs(argv: string[]): ParsedCliArgs {
   }
 
   return {
+    browserChannel,
     command,
     headless,
     json,
@@ -115,7 +135,7 @@ async function main(): Promise<void> {
   const reporter = parsedArgs.json ? createJsonReporter() : createHumanReporter();
 
   try {
-    const { command, headless, json, nonInteractive, outputDir, value } = parsedArgs;
+    const { browserChannel, command, headless, json, nonInteractive, outputDir, value } = parsedArgs;
 
     if (!command || command === "--help" || command === "-h") {
       printHelp();
@@ -123,7 +143,7 @@ async function main(): Promise<void> {
     }
 
     if (command === "init") {
-      if (json || outputDir || headless !== undefined) {
+      if (browserChannel || json || outputDir || headless !== undefined) {
         throw new ScreenstageError(
           "INVALID_ARGUMENTS",
           "`init` only supports [directory] and `--yes`.",
@@ -145,6 +165,7 @@ async function main(): Promise<void> {
 
       await runMotion(value, {
         configOverrides: {
+          browserChannel,
           headless,
           outputDir,
         },
@@ -163,6 +184,7 @@ async function main(): Promise<void> {
 
       await recordMotion(value, {
         configOverrides: {
+          browserChannel,
           headless,
           outputDir,
         },

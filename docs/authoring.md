@@ -278,7 +278,7 @@ Implemented now:
 - MP4 and ProRes rendering
 - starter scaffold
 
-Not implemented yet:
+Out of scope today:
 
 - Remotion pipeline
 - transparent-alpha export

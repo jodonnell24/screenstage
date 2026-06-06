@@ -639,6 +639,28 @@ export async function recordMotion(
   const navigationUrl = studioSession?.wrapperUrl ?? captureUrl;
   let manifest: SessionManifest | undefined;
   let manifestPath: string | undefined;
+  let browser: BrowserInstance | undefined;
+  let context: BrowserContext | undefined;
+  let page: Page | undefined;
+  let video: ReturnType<Page["video"]> | undefined;
+  let recording: ManualRecording | undefined;
+  let automationError: unknown;
+  let controllerWindow: ManualControllerWindow | undefined;
+  let frameCapture: ManualFrameCapture | undefined;
+  let cleanupStarted = false;
+  const cleanup = async () => {
+    if (cleanupStarted) {
+      return;
+    }
+    cleanupStarted = true;
+
+    await controllerWindow?.close().catch(() => undefined);
+    await page?.close().catch(() => undefined);
+    await context?.close().catch(() => undefined);
+    await browser?.close().catch(() => undefined);
+    await studioSession?.stop().catch(() => undefined);
+    await managedService?.stop().catch(() => undefined);
+  };
 
   reporter?.emit({
     command: "record",
@@ -648,126 +670,128 @@ export async function recordMotion(
     sessionDir,
   });
 
-  managedService = await startManagedService(config);
-
-  if (managedService) {
-    reporter?.emit({
-      command: "record",
-      configPath: config.configPath,
-      event: "service_started",
-      targetUrl: captureUrl,
-    });
-  }
-
-  await fs.mkdir(recordingsDir, { recursive: true });
-
-  let browser: BrowserInstance;
   try {
-    browser = await chromium.launch({
-      channel: config.browser.channel,
-      headless: config.browser.headless,
-      slowMo: config.browser.slowMo,
-    });
-  } catch (error) {
-    throw new ScreenstageError(
-      "BROWSER_FAILURE",
-      error instanceof Error ? error.message : String(error),
-      {
-        browserChannel: config.browser.channel,
+    managedService = await startManagedService(config);
+
+    if (managedService) {
+      reporter?.emit({
+        command: "record",
+        configPath: config.configPath,
+        event: "service_started",
+        targetUrl: captureUrl,
+      });
+    }
+
+    await fs.mkdir(recordingsDir, { recursive: true });
+
+    try {
+      browser = await chromium.launch({
+        channel: config.browser.channel,
         headless: config.browser.headless,
-      },
-    );
-  }
-
-  reporter?.emit({
-    browserChannel: config.browser.channel ?? "chromium",
-    command: "record",
-    event: "browser_started",
-    headless: config.browser.headless,
-  });
-
-  let storageState: StorageState | undefined;
-
-  if (config.setup) {
-    const setupContext = await browser.newContext({
-      viewport: studioSession?.viewport ?? config.viewport,
-    });
-    await applyContextSetup(config, setupContext, navigationUrl);
-    const setupPage = await setupContext.newPage();
-    await applyPageEmulation(config, setupPage);
-    setupPage.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
-    await setupPage.goto(navigationUrl, { waitUntil: "load" });
-
-    if (studioSession) {
-      await setupPage.waitForSelector("#__motion_stage");
-      const setupFrame = setupPage.frame({ name: "motion-stage" });
-
-      if (!setupFrame) {
-        throw new Error("Studio mode could not find the embedded app frame during setup.");
-      }
-
-      await setupFrame.waitForLoadState("load");
-      await applyPageSetup(
-        config,
-        setupContext,
-        setupPage,
-        setupFrame,
-        sessionDir,
-        captureUrl,
-      );
-    } else {
-      await applyPageSetup(
-        config,
-        setupContext,
-        setupPage,
-        setupPage,
-        sessionDir,
-        captureUrl,
+        slowMo: config.browser.slowMo,
+      });
+    } catch (error) {
+      throw new ScreenstageError(
+        "BROWSER_FAILURE",
+        error instanceof Error ? error.message : String(error),
+        {
+          browserChannel: config.browser.channel,
+          headless: config.browser.headless,
+        },
       );
     }
 
-    storageState = await setupContext.storageState({
-      path: path.join(sessionDir, "setup-state.json"),
-    });
-    await setupPage.close();
-    await setupContext.close();
-  }
-
-  const context = await browser.newContext({
-    ...(storageState ? { storageState } : {}),
-    ...(useFrameCapture
-      ? {}
-      : {
-          recordVideo: {
-            dir: recordingsDir,
-            size: studioSession?.viewport ?? config.viewport,
-          },
-        }),
-    viewport: studioSession?.viewport ?? config.viewport,
-  });
-  await applyContextSetup(config, context, navigationUrl);
-
-  const page = await context.newPage();
-  await applyPageEmulation(config, page);
-  page.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
-
-  const initialPoint = {
-    x: config.viewport.width / 2,
-    y: config.viewport.height / 2,
-  };
-  const video = useFrameCapture ? undefined : page.video();
-  let recording: ManualRecording | undefined;
-  let automationError: unknown;
-  let controllerWindow: ManualControllerWindow | undefined;
-  let frameCapture: ManualFrameCapture | undefined;
-
-  try {
     reporter?.emit({
-      captureUrl,
+      browserChannel: config.browser.channel ?? "chromium",
       command: "record",
-      event: "capture_started",
-      viewport: config.viewport,
+      event: "browser_started",
+      headless: config.browser.headless,
     });
+
+    let storageState: StorageState | undefined;
+
+    if (config.setup) {
+      const setupContext = await browser.newContext({
+        viewport: studioSession?.viewport ?? config.viewport,
+      });
+      let setupPage: Page | undefined;
+
+      try {
+        await applyContextSetup(config, setupContext, navigationUrl);
+        setupPage = await setupContext.newPage();
+        await applyPageEmulation(config, setupPage);
+        setupPage.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
+        await setupPage.goto(navigationUrl, { waitUntil: "load" });
+
+        if (studioSession) {
+          await setupPage.waitForSelector("#__motion_stage");
+          const setupFrame = setupPage.frame({ name: "motion-stage" });
+
+          if (!setupFrame) {
+            throw new Error("Studio mode could not find the embedded app frame during setup.");
+          }
+
+          await setupFrame.waitForLoadState("load");
+          await applyPageSetup(
+            config,
+            setupContext,
+            setupPage,
+            setupFrame,
+            sessionDir,
+            captureUrl,
+          );
+        } else {
+          await applyPageSetup(
+            config,
+            setupContext,
+            setupPage,
+            setupPage,
+            sessionDir,
+            captureUrl,
+          );
+        }
+
+        storageState = await setupContext.storageState({
+          path: path.join(sessionDir, "setup-state.json"),
+        });
+      } finally {
+        await setupPage?.close().catch(() => undefined);
+        await setupContext.close().catch(() => undefined);
+      }
+    }
+
+    context = await browser.newContext({
+      ...(storageState ? { storageState } : {}),
+      ...(useFrameCapture
+        ? {}
+        : {
+            recordVideo: {
+              dir: recordingsDir,
+              size: studioSession?.viewport ?? config.viewport,
+            },
+          }),
+      viewport: studioSession?.viewport ?? config.viewport,
+    });
+    await applyContextSetup(config, context, navigationUrl);
+
+    page = await context.newPage();
+    await applyPageEmulation(config, page);
+    page.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
+    const activePage = page;
+
+    const initialPoint = {
+      x: config.viewport.width / 2,
+      y: config.viewport.height / 2,
+    };
+    video = useFrameCapture ? undefined : page.video();
+
+    try {
+      reporter?.emit({
+        captureUrl,
+        command: "record",
+        event: "capture_started",
+        viewport: config.viewport,
+      });
 
     await page.goto(navigationUrl, { waitUntil: "load" });
 
@@ -800,7 +824,7 @@ export async function recordMotion(
           outputDir: framesDir,
           target: {
             screenshot: (options) =>
-              page.screenshot({
+              activePage.screenshot({
                 ...options,
                 clip: {
                   height: studioSession.captureRegion.height,
@@ -816,7 +840,7 @@ export async function recordMotion(
       }
       controls = await installManualRecorderInFrame(page, frame, {
         onControlsFocusRequest: async () => {
-          await page.evaluate(() => {
+          await activePage.evaluate(() => {
             (
               window as Window & {
                 __motionStudioFocusControls?: () => void;
@@ -825,7 +849,7 @@ export async function recordMotion(
           });
         },
         onMarkerStatusChange: async (label) => {
-          await page.evaluate((value) => {
+          await activePage.evaluate((value) => {
             (
               window as Window & {
                 __motionStudioSetLastCue?: (label: string) => void;
@@ -852,7 +876,7 @@ export async function recordMotion(
           outputDir: framesDir,
           target: {
             screenshot: (options) =>
-              page.screenshot({
+              activePage.screenshot({
                 ...options,
                 fullPage: false,
               }),
@@ -898,13 +922,11 @@ export async function recordMotion(
     }
 
     await page.waitForTimeout(Math.min(config.timing.settleMs, 400));
+    } finally {
+      await cleanup();
+    }
   } finally {
-    await controllerWindow?.close().catch(() => undefined);
-    await page.close();
-    await context.close();
-    await browser.close();
-    await studioSession?.stop().catch(() => undefined);
-    await managedService?.stop();
+    await cleanup();
   }
 
   const recordedVideoPath = await video?.path();

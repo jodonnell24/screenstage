@@ -22,12 +22,22 @@ The output pipeline is the same either way. The difference is whether cursor and
 
 ## Quick Start
 
+Install the system tools Screenstage shells out to while rendering:
+
+```bash
+brew install ffmpeg librsvg
+```
+
+`ffmpeg` renders the final videos. `librsvg` provides `rsvg-convert`, which rasterizes the composition shell; Inkscape also works if you prefer that.
+
 Install dependencies:
 
 ```bash
 npm install
-npx playwright install chromium
+npx playwright install ffmpeg
 ```
+
+If you do not already have Chrome or Edge installed, also run `npx playwright install chromium`. Otherwise use an installed Chromium-family browser with `--browser-channel chrome` or `browser.channel: "chrome"` in your config.
 
 Build the CLI:
 
@@ -38,8 +48,8 @@ npm run build
 Try the bundled example:
 
 ```bash
-node dist/cli.js run ./examples/quickstart/screenstage.config.mjs
-node dist/cli.js record ./examples/quickstart/screenstage.config.mjs
+node dist/cli.js run ./examples/quickstart/screenstage.config.mjs --browser-channel chrome
+node dist/cli.js record ./examples/quickstart/screenstage.config.mjs --browser-channel chrome
 ```
 
 ## Two Workflows
@@ -81,6 +91,7 @@ Useful overrides:
 ```bash
 screenstage run ./demo-project/screenstage.config.mjs --json --output-dir ./tmp/screenstage
 screenstage record ./demo-project/screenstage.config.mjs --json --visible
+screenstage run ./demo-project/screenstage.config.mjs --browser-channel chrome
 ```
 
 The CLI contract is documented in [docs/cli-contract.md](./docs/cli-contract.md).

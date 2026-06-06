@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import type { BrowserContext } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import { chromium } from "playwright";
 
 import { DemoCameraController } from "./camera-controller.js";
@@ -93,144 +93,190 @@ export async function runMotion(
   await fs.mkdir(recordingsDir, { recursive: true });
   const compositionLayout = await prepareComposition(sessionDir, config);
 
-  let browser: BrowserInstance;
-  try {
-    browser = await chromium.launch({
-      channel: config.browser.channel,
-      headless: config.browser.headless,
-      slowMo: config.browser.slowMo,
-    });
-  } catch (error) {
-    throw new ScreenstageError(
-      "BROWSER_FAILURE",
-      error instanceof Error ? error.message : String(error),
-      {
-        browserChannel: config.browser.channel,
-        headless: config.browser.headless,
-      },
-    );
-  }
-
-  reporter?.emit({
-    browserChannel: config.browser.channel ?? "chromium",
-    command: "run",
-    event: "browser_started",
-    headless: config.browser.headless,
-  });
-
-  let storageState: StorageState | undefined;
-
-  if (config.setup) {
-    const setupContext = await browser.newContext({
-      viewport: config.viewport,
-    });
-    await applyContextSetup(config, setupContext, captureUrl);
-    const setupPage = await setupContext.newPage();
-    await applyPageEmulation(config, setupPage);
-    setupPage.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
-    await setupPage.goto(captureUrl, { waitUntil: "load" });
-    await applyPageSetup(
-      config,
-      setupContext,
-      setupPage,
-      setupPage,
-      sessionDir,
-      captureUrl,
-    );
-    storageState = await setupContext.storageState({
-      path: path.join(sessionDir, "setup-state.json"),
-    });
-    await setupPage.close();
-    await setupContext.close();
-  }
-
-  const context = await browser.newContext({
-    ...(storageState ? { storageState } : {}),
-    recordVideo: {
-      dir: recordingsDir,
-      size: config.viewport,
-    },
-    viewport: config.viewport,
-  });
-  await applyContextSetup(config, context, captureUrl);
-
-  const page = await context.newPage();
-  await applyPageEmulation(config, page);
-  page.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
-
-  const initialPoint = {
-    x: config.viewport.width / 2,
-    y: config.viewport.height / 2,
-  };
-
-  let camera: DemoCameraController;
-  const cursor = new DemoCursorController({
-    getCameraState: () => camera.current,
-    initialPoint,
-    page,
-    sampleCamera: async (point, zoom) => {
-      camera.current = {
-        x: point.x,
-        y: point.y,
-        zoom,
-      };
-      await camera.sample("follow");
-    },
-  });
-  camera = new DemoCameraController({
-    getCursorPoint: () => cursor.current,
-    initialState: {
-      ...initialPoint,
-      zoom: config.camera.zoom,
-    },
-    page,
-    viewportCenter: initialPoint,
-  });
-
-  const video = page.video();
+  let browser: BrowserInstance | undefined;
+  let context: BrowserContext | undefined;
+  let page: Page | undefined;
+  let video: ReturnType<Page["video"]> | undefined;
+  let camera: DemoCameraController | undefined;
+  let cursor: DemoCursorController | undefined;
   let sceneMarkers:
     | Awaited<ReturnType<typeof runScenes>>
     | undefined;
+  let cleanupStarted = false;
+  const cleanup = async () => {
+    if (cleanupStarted) {
+      return;
+    }
+    cleanupStarted = true;
+
+    await page?.close().catch(() => undefined);
+    await context?.close().catch(() => undefined);
+    await browser?.close().catch(() => undefined);
+    await managedService?.stop().catch(() => undefined);
+  };
 
   try {
+    try {
+      browser = await chromium.launch({
+        channel: config.browser.channel,
+        headless: config.browser.headless,
+        slowMo: config.browser.slowMo,
+      });
+    } catch (error) {
+      throw new ScreenstageError(
+        "BROWSER_FAILURE",
+        error instanceof Error ? error.message : String(error),
+        {
+          browserChannel: config.browser.channel,
+          headless: config.browser.headless,
+        },
+      );
+    }
+
     reporter?.emit({
-      captureUrl,
+      browserChannel: config.browser.channel ?? "chromium",
       command: "run",
-      event: "capture_started",
+      event: "browser_started",
+      headless: config.browser.headless,
+    });
+
+    let storageState: StorageState | undefined;
+
+    if (config.setup) {
+      const setupContext = await browser.newContext({
+        viewport: config.viewport,
+      });
+      let setupPage: Page | undefined;
+
+      try {
+        await applyContextSetup(config, setupContext, captureUrl);
+        setupPage = await setupContext.newPage();
+        await applyPageEmulation(config, setupPage);
+        setupPage.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
+        await setupPage.goto(captureUrl, { waitUntil: "load" });
+        await applyPageSetup(
+          config,
+          setupContext,
+          setupPage,
+          setupPage,
+          sessionDir,
+          captureUrl,
+        );
+        storageState = await setupContext.storageState({
+          path: path.join(sessionDir, "setup-state.json"),
+        });
+      } finally {
+        await setupPage?.close().catch(() => undefined);
+        await setupContext.close().catch(() => undefined);
+      }
+    }
+
+    context = await browser.newContext({
+      ...(storageState ? { storageState } : {}),
+      recordVideo: {
+        dir: recordingsDir,
+        size: config.viewport,
+      },
       viewport: config.viewport,
     });
+    await applyContextSetup(config, context, captureUrl);
 
-    if (config.browser.cursor.mode === "motion") {
-      await installCursorOverlay(page, {
-        hideSelectors: config.browser.cursor.hideSelectors,
-      });
-    }
-    await page.goto(captureUrl, { waitUntil: "load" });
-    await applyPageSetup(config, context, page, page, sessionDir, captureUrl, {
-      includeModule: false,
-    });
-    await moveCursorOverlay(page, initialPoint.x, initialPoint.y);
+    page = await context.newPage();
+    await applyPageEmulation(config, page);
+    page.setDefaultNavigationTimeout(config.timing.navigationTimeoutMs);
 
-    const demoContext = {
-      camera,
-      config,
-      cursor,
-      page,
-      sessionDir,
+    const initialPoint = {
+      x: config.viewport.width / 2,
+      y: config.viewport.height / 2,
     };
 
-    if (Array.isArray(demoModule.default)) {
-      sceneMarkers = await runScenes(demoModule.default, demoContext);
-    } else {
-      await demoModule.default(demoContext);
-    }
+    cursor = new DemoCursorController({
+      getCameraState: () => {
+        if (!camera) {
+          throw new Error("Camera controller was not initialized.");
+        }
 
-    await cursor.wait(config.timing.settleMs);
+        return camera.current;
+      },
+      initialPoint,
+      page,
+      sampleCamera: async (point, zoom) => {
+        if (!camera) {
+          throw new Error("Camera controller was not initialized.");
+        }
+
+        camera.current = {
+          x: point.x,
+          y: point.y,
+          zoom,
+        };
+        await camera.sample("follow");
+      },
+    });
+    camera = new DemoCameraController({
+      getCursorPoint: () => {
+        if (!cursor) {
+          throw new Error("Cursor controller was not initialized.");
+        }
+
+        return cursor.current;
+      },
+      initialState: {
+        ...initialPoint,
+        zoom: config.camera.zoom,
+      },
+      page,
+      viewportCenter: initialPoint,
+    });
+
+    video = page.video();
+
+    try {
+      reporter?.emit({
+        captureUrl,
+        command: "run",
+        event: "capture_started",
+        viewport: config.viewport,
+      });
+
+      if (config.browser.cursor.mode === "motion") {
+        await installCursorOverlay(page, {
+          hideSelectors: config.browser.cursor.hideSelectors,
+        });
+      }
+      await page.goto(captureUrl, { waitUntil: "load" });
+      await applyPageSetup(config, context, page, page, sessionDir, captureUrl, {
+        includeModule: false,
+      });
+      await moveCursorOverlay(page, initialPoint.x, initialPoint.y);
+
+      const demoContext = {
+        camera,
+        config,
+        cursor,
+        page,
+        sessionDir,
+      };
+
+      if (Array.isArray(demoModule.default)) {
+        sceneMarkers = await runScenes(demoModule.default, demoContext);
+      } else {
+        await demoModule.default(demoContext);
+      }
+
+      await cursor.wait(config.timing.settleMs);
+    } finally {
+      await cleanup();
+    }
   } finally {
-    await page.close();
-    await context.close();
-    await browser.close();
-    await managedService?.stop();
+    await cleanup();
+  }
+
+  if (!camera || !cursor) {
+    throw new ScreenstageError(
+      "CAPTURE_FAILURE",
+      "Capture did not initialize.",
+    );
   }
 
   const recordedVideoPath = await video?.path();

@@ -34,6 +34,7 @@ export default {
     capture: {
       mode: "video",
     },
+    channel: "chrome",
     cursor: {
       mode: "motion",
     },
@@ -69,6 +70,7 @@ export default {
 - `browser.studio.enabled` wraps local targets in a same-origin studio shell so the recorder controls sit outside the captured app stage.
 - `browser.studio.controlsWidth` and `browser.studio.padding` tune that wrapper layout.
 - `browser.capture.mode` controls manual recording fidelity: `video`, `balanced`, or `rgb-frames`.
+- `browser.channel` can point Playwright at an installed Chromium-family browser such as `"chrome"` or `"msedge"` instead of the Playwright-managed Chromium download.
 - `browser.cursor.mode` controls which cursor ends up in the recording: `motion` or `app`.
 - `browser.cursor.hideSelectors` lets you hide custom DOM cursor layers when you want Screenstage's cursor but the app also renders its own follower elements.
 - `setup` lets you put the app into the right pre-record state before capture starts.

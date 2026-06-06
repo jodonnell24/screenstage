@@ -264,8 +264,11 @@ For agent integrations:
 The following flags now override config file behavior for `run` and `record`:
 
 - `--output-dir <path>`
+- `--browser-channel <name>`
 - `--headless`
 - `--visible`
+
+Use `--browser-channel chrome` or `--browser-channel msedge` to run with an installed Chromium-family browser instead of Playwright's bundled Chromium.
 
 For `init`, agents can avoid prompts with:
 
