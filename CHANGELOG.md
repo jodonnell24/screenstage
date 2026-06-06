@@ -2,11 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on Keep a Changelog, and this project aims to follow Semantic Versioning once public releases start.
+The format is based on Keep a Changelog, and this project aims to follow Semantic Versioning for public releases.
 
 ## [Unreleased]
 
-- Nothing unreleased yet.
+Nothing unreleased yet.
+
+## [0.2.3] - 2026-06-06
+
+- Added a `--browser-channel` CLI override so captures can use installed Chromium-family browsers like Chrome or Edge.
+- Documented the FFmpeg, SVG rasterizer, and Playwright video dependencies needed for the quickstart.
+- Cleaned up browser, context, and service teardown when capture setup fails before recording starts.
+
+## [0.2.2] - 2026-03-09
+
+- Re-published package metadata for the release toolchain.
 
 ## [0.2.1] - 2026-03-09
 

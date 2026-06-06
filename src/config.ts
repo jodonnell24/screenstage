@@ -250,6 +250,7 @@ function resolveBrowserDomain(url: string): string | undefined {
 }
 
 export type LoadConfigOverrides = {
+  browserChannel?: string;
   headless?: boolean;
   outputDir?: string;
 };
@@ -315,6 +316,11 @@ export async function loadConfig(
   const defaultBrowserDomain = resolveBrowserDomain(config.url);
   const browserCaptureMode =
     config.browser?.capture?.mode ?? DEFAULTS.browser.capture.mode;
+  const browserChannel =
+    overrides.browserChannel?.trim() ||
+    (typeof config.browser?.channel === "string"
+      ? config.browser.channel.trim()
+      : undefined);
   const browserCursorMode =
     config.browser?.cursor?.mode ?? DEFAULTS.browser.cursor.mode;
   const browserCursorHideSelectors = normalizeStringList(
@@ -336,6 +342,10 @@ export async function loadConfig(
   assertCondition(
     VALID_BROWSER_CURSOR_MODES.has(browserCursorMode),
     "Config browser.cursor.mode must be 'motion' or 'app'.",
+  );
+  assertCondition(
+    !config.browser?.channel || typeof config.browser.channel === "string",
+    "Config browser.channel must be a string like 'chrome' or 'msedge'.",
   );
   const presetOutput = OUTPUT_PRESETS[outputPreset];
   const formats = config.output?.formats ?? presetOutput.formats;
@@ -404,7 +414,7 @@ export async function loadConfig(
         hideSelectors: browserCursorHideSelectors,
         mode: browserCursorMode,
       },
-      channel: config.browser?.channel,
+      channel: browserChannel,
       headless:
         overrides.headless ?? config.browser?.headless ?? DEFAULTS.browser.headless,
       slowMo: config.browser?.slowMo ?? DEFAULTS.browser.slowMo,

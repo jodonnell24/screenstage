@@ -1,13 +1,14 @@
 # Releasing
 
-This repo is set up to be published as the `screenstage` npm package on npmjs.org, with a scoped GitHub Packages mirror published from tags.
+This repo publishes the `screenstage` npm package on npmjs.org, with a scoped GitHub Packages mirror published from version tags.
 
-## Before The First Public Release
+## Release Setup
 
-1. Confirm the npm package name is still available.
-2. Configure npm trusted publishing for this repo and its `release.yml` workflow.
-3. Make sure the public repo metadata in `package.json` matches the live GitHub repo.
-4. Keep the release workflow on `Node >= 22.14.0` and `npm >= 11.5.1`, which npm currently requires for trusted publishing.
+- The npm package name is `screenstage`.
+- `package.json` points at `https://github.com/jodonnell24/screenstage`.
+- The release workflow uses npm trusted publishing for npmjs.org.
+- The release workflow also publishes a scoped GitHub Packages mirror.
+- The workflow runs on Node 22.14.0 and upgrades npm before publishing.
 
 ## Local Release Checklist
 
@@ -39,7 +40,7 @@ npm run pack:check
 git push --follow-tags
 ```
 
-6. Publish manually if you want to ship before using GitHub Actions:
+6. Publish manually only if you intentionally want to bypass the tag workflow:
 
 ```bash
 npm publish --access public
